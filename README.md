@@ -18,6 +18,8 @@ My writeup for SANS's 2026 Holiday Hack Challenge, a free global cybersecurity C
 ### Orientation
 - Met NPC Jingle Ringford and the `north.pole` "HumanCHECK" terminal — a parody CAPTCHA/human-verification puzzle. In progress.
 
+![Orientation area — Jingle Ringford, the SANS snowman, and a mysterious odometer sign reading "DO NOT RESET"](images/orientation-01.png)
+
 ## Answers
 
 | Challenge | Answer |
