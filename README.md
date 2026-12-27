@@ -94,8 +94,65 @@ The response also carried an `X-HHC-Completion: true` header, confirming the obj
 
 **Takeaway:** the front-end login form's input filtering created a false sense of security — the real validation gap was in a field (search) and an endpoint (raw POST) that bypassed the UI entirely. Classic lesson: client-side (and even some server-side) filtering on one code path doesn't mean every code path touching the database is safe.
 
+### Holiday Hack Hero ✅
+**Setup:** Noel Boetie, stage manager for the Castle Approach festival, needs the finale cleared, but *"the finale... is charted so fast that no pair of hands at the North Pole can keep up."* Talking to him unlocks a hint literally called **"Tireless Hands"** — about as direct a nudge toward automation as a CTF gets.
+
+**The game:** a Guitar-Hero-style rhythm game (Phaser 3 + Tone.js) called "Winter Oveland - But Harder" (Expert difficulty, 105 BPM, ~80 seconds long), with 5 lanes (A/S/D/F/G) plus a spacebar lane, and a strict **95% accuracy requirement** to pass.
+
+**Reconnaissance — reading the game's own source instead of grinding it by hand:**
+The game loads its assets as plain scripts (`beatmaps.js`, `game-common.js`, `game.js`), all fetchable and readable directly:
+
+- `beatmaps.js` defines the song list and loads the actual note chart (`assets/charts/Winter Oveland Hard.chart`) into `window.beatmapLibrary.winter_oveland_hard.notes` — a plain array of `[timeMs, lane]` pairs. **The entire chart is sitting in a global variable before a single note has scrolled past.**
+- `game-common.js` defines the hit-timing constants: `perfectWindow: 35ms`, `greatWindow: 80ms`, `goodWindow: 130ms`, and `audioOffset: 250` (a fixed visual/hit-timing compensation).
+- `game.js` defines `GameScene.onKeyPress(lane)` — the exact function that runs when a key is pressed, which finds the closest unhit note in that lane and scores it. Critically, it's a **regular method on a Phaser scene object reachable via `window.game.scene.getScene('GameScene')`** — nothing stops calling it directly from the console instead of dispatching real keyboard events.
+
+**The exploit — a scripted "tireless hands" auto-player:**
+With the full note chart, the exact hit windows, and direct access to the scoring function, the browser console can play the song perfectly:
+
+```js
+const scene = game.scene.getScene('GameScene');
+const notes = beatmapLibrary.winter_oveland_hard.notes.slice().sort((a,b) => a[0]-b[0]);
+const audioOffset = 250;
+
+(async function run() {
+  while (!(typeof gameState !== 'undefined' && gameState.isPlaying && gameState.startTime)) {
+    await new Promise(r => setTimeout(r, 10));
+  }
+  const startTime = gameState.startTime;
+  let idx = 0;
+  function tick() {
+    if (!gameState.isPlaying) return;
+    const ct = scene.time.now - startTime;
+    while (idx < notes.length && (notes[idx][0] - audioOffset) <= ct) {
+      scene.onKeyPress(notes[idx][1]);
+      idx++;
+    }
+    if (idx < notes.length) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+```
+
+This waits for the song to actually start, then on every animation frame fires `onKeyPress` for every note whose time has arrived — timed against the game's own internal clock, so it can't drift out of sync the way a human's reflexes (or a fixed-delay script) would.
+
+**Gotcha #1 — a sneaky scoping bug:** the game's `gameState` object is declared with `let` in a plain (non-module) script, so it's a normal global *identifier* but **not** a property of `window`. A first attempt that checked `window.gameState` instead of bare `gameState` silently never started (the condition was always `false`), and the run quietly racked up misses with nothing happening. Lesson: not everything you'd expect on `window` actually ends up there.
+
+**Gotcha #2 — a false shortcut that got caught:** before running the real auto-player, I tried just forging a perfect score directly against the scoring API (`/api/session/submit-score` / `/api/session/complete-challenge`) without playing at all. The submit endpoint accepted it quietly, but completion was refused:
+```json
+{"error": "Insufficient gameplay data", "hint": "Did you actually play through the song?", "success": false}
+```
+So the server does check that real time elapsed between starting and finishing the song — a legitimate (if automated) playthrough was necessary, not just a forged result.
+
+**Result:** 344 perfect + 47 great + 2 good out of 402 notes, only 9 misses (all in the first ~1.5s, from the real-world round-trip delay of injecting the script right as the countdown ended) — **97.8% accuracy**, comfortably over the 95% bar, S-rank, score 42,125:
+```json
+{"accuracy":97.76,"challenge_completed":true,"duration":80.3,"message":"Challenge completed. Great work!","success":true}
+```
+
+**Takeaway:** the challenge telegraphs its own solution ("no pair of hands... can keep up", a hint called "Tireless Hands") — the intended path is recognizing that client-side game logic, timing data, and scoring functions are all just JavaScript sitting in the page, inspectable and callable directly, rather than trying to out-react a 35ms perfect-hit window by hand.
+
 ## Answers
 
 | Challenge | Answer |
 |---|---|
 | SQL Injection | `HHC{y0u_f0und_s0m30n3_3ls3s_t0d0_l1st}` |
+| Holiday Hack Hero | Challenge completed via scripted auto-player — 97.8% accuracy, S rank (no text flag emitted; completion recorded server-side) |
