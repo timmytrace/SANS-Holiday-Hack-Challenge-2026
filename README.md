@@ -234,6 +234,30 @@ The response even logs the contradiction itself (`"official_record_grade_history
 
 **Takeaway:** a signed token is only as trustworthy as everything it *doesn't* say. The grade proof was cryptographically valid and genuinely unconsumed — nothing about the signature was forged — but because it was signed over "this player, this assignment, this grade" instead of "this specific attempt, this specific edit count," it was fully transferable between any two attempts of the same assignment. The fix is the same lesson as the Sorting Game, just from the builder's side: an authorization check that verifies *a* credential is valid is not the same as verifying it's valid *for the thing you're about to do with it* — the missing binding (attempt_id inside the signed payload) is the whole vulnerability.
 
+### CLI Whetstone ✅
+**Setup:** Bubble Lightington in the Passageway runs a standalone `find`-command bot-battle mini-game ("The Stone's Trial," `whetstone.2026.holidayhackchallenge.com`). Each attempt is a fresh 12-question timed quiz against two AI predictor bots, "Augur" and "Echo": every question shows a partially-blanked `find` command and a short plain-English description of what it should do, with 5 shuffled multiple-choice options to complete it. To pass you must answer at least 9 of 12 correctly **and** finish with strictly more points than *both* bots — a tie with either bot doesn't count, and each question awards a base point plus a speed bonus (faster correct answers score more), so the bots' own answer speed is part of the challenge, not just your accuracy.
+
+**The questions** draw from a fixed pool of `find`-flag fundamentals — enough repeats appear across attempts that the answer key becomes fully learnable:
+
+| Question pattern | Correct flag |
+|---|---|
+| `find . -name 'src' -type ___` — directories named `src` | `d` |
+| `find /etc -name 'config.json'` — search by exact filename | `-name` |
+| `find . ___ '*.py'` — locate Python source files | `-name` |
+| `find . -name '*.tmp' ___` — null-separated output for `xargs -0` | `-print0` |
+| `find . -name '*.txt' ___` — default stdout behavior | `-print` |
+| `find . -type d ___` / `find /tmp -type f ___` — empty files/dirs to clean up | `-empty` |
+| `find /tmp -type f ___` — `ls -dils`-style output with inode/blocks | `-ls` |
+| `find . ___ 'readme*'` — case-insensitive README search | `-iname` |
+| `find /usr/bin -type ___` — symbolic links | `l` |
+| `find /var/log -type ___` — regular files only (not dirs/links) | `f` |
+
+**The real obstacle wasn't the quiz — it was the race.** Getting every answer right is necessary but not sufficient: both bots also answer correctly almost every time, and their speed-bonus rolls vary enough that a 100%-accurate run can still lose on points alone. Several full attempts landed at 11/12 or even a clean 12/12 correct while still finishing a few points behind the leading bot ("NOT SHARP YET"). The winning run finally combined full accuracy with consistently fast answers (most under ~6 seconds, several 1st-place +5 bonuses in a row) to pull ahead of both bots by the final question.
+
+**Result:** 12/12 correct, 42 points — beat Echo (41) and Augur (23). *"SHARP AS A NEW ICICLE — The stone says you're sharp."*
+
+**Takeaway:** this objective quietly tests two different skills at once, and it's easy to over-focus on just the first one. Knowing `find`'s flags cold (`-name` vs `-iname`, `-print` vs `-print0`, `-type f/d/l`, `-empty`, `-ls`) is table stakes — but the actual win condition is a relative one, against opponents who are also usually right. The fix wasn't "get smarter," it was "get faster at being right": pre-memorizing the answer pool so there was zero think-time left standing between reading the question and clicking the answer, since on a tie-breaking scoreboard, correct-but-slow is functionally the same as wrong.
+
 ## Answers
 
 | Challenge | Answer |
@@ -244,3 +268,4 @@ The response even logs the contradiction itself (`"official_record_grade_history
 | The Shared Responsibility Sorting Game | 12/12 rounds correctly assigned (SaaS track) — "YOU WIN!" |
 | Santa's Game of Ice — Relight the Toyshop | 4/4 lights lit, field Settled by Pulse 7, using 2 Winter Magic Changes |
 | Santa's Game of Ice — Clear the Toyshop Entrance | Entrance cleared + field Settled (Gold, 2 changes); "Confirm Santa's suspicions" solved via grade-proof replay — a Silver-earning (5-change) attempt officially recorded as Gold by reusing an unconsumed Gold proof token minted for a different attempt |
+| CLI Whetstone | 12/12 correct, 42 points — beat both bots (Echo 41, Augur 23). "SHARP AS A NEW ICICLE" |
