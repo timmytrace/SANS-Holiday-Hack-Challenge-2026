@@ -287,6 +287,33 @@ That staged the malicious agent **WebView2Host.exe**, which phones home to **fro
 
 **Takeaway:** this is a pure detection-and-response exercise, and the lesson is reading the *shape* of an attack, not any one alert. The onboarding deliberately trains you to close benign noise as a false positive — the same muscle that, turned on the real incident, lets you walk the kill chain end to end: phishing (ClickFix) → execution/C2 → credential theft → recon → privilege escalation (ESC1) → domain dominance (DCSync/Golden Ticket) → persistence (backdoor admin) → collection and exfiltration. Every "answer" was an IOC or TTP already present in the telemetry; the work was correlating LSASS access, LDAP/SAMR recon, a cert request, and a DCSync into one story and naming the pivot points (foothold user, agent, C2, target account, krbtgt, exfil host) precisely.
 
+### 3D Printer ✅
+**Setup:** Piney Sappington in the Subterranean Chamber runs **HomeForge** (`printer.2026.holidayhackchallenge.com`), an industrial print-farm manager whose cluster won't stop printing. The goal is the **EMERGENCY STOP**, which lives behind an admin panel that is itself behind **two-factor**. Piney's hint ("Watch and Listen"): *"A hidden device might have its own camera feed, and whatever passes over its wires can be captured. Between what you see and what you capture, a credential is bound to show up."* The whole solve is a chain of three credentials, each unlocking the next.
+
+**Recon.** The dashboard lists five devices (Printer1–4 + a stalled **MFA** unit whose live feed is blocked by "security policy SEC-448"). The API is `/api/<endpoint>/<device>` — I found `status`, `info`, `feed`, `print`, and crucially **`/api/devicelist`**, which leaks a *sixth, hidden device*: **`Maintenance`**. The control verbs `/api/abort` and `/api/pause` return `403 "command not allowed from this IP"` (the stop is genuinely gated to an internal IP / the authenticated server side), confirming the emergency stop has to come through the admin panel, not a direct API call. The `/changelog` page offers a firmware download (`/firmware/firmware_arm.1.2.4.bin`); `strings` on it yields the device config — Wi-Fi `OrbitalWorkshopWiFi` / `SuperSecret123`, printer IPs, and the fact that each unit runs a **Marlin**-based HTTP camera server (`PRINTER_VIDEO_STREAM`, `/api/feed`, port 8080).
+
+**Credential 1 — "what you see" (the hidden camera feed).** The hidden `Maintenance` device *does* have a working feed: `/static/Maintenance.mp4` (the SEC-448 block only applies to MFA). Pulling frames from it shows a **sticky note on the desk**:
+```
+User: maintenance
+Password: t3T9cBZ8X7vmh3JP
+Note: Add to my password manager later
+```
+Those log into the **Maintenance Center** (`/maintenance`).
+
+**Credential 2 — "what you capture" (USB on the wire).** The Maintenance Center offers **"Download USB Diagnostic Capture"** per device → `/net/MFA.zip`. Inside is `MFA.pcapng`, which is actually a classic pcap with **LINKTYPE_USB_LINUX_MMAPPED (220)** — a raw USB capture. Parsing the usbmon records surfaces three interrupt endpoints: a **keyboard** (EP `0x81`, 8-byte HID reports), a mouse (EP `0x85`, decoy jitter), plus large **bulk** endpoints. Decoding the 60 keyboard reports (HID usage IDs → characters, honoring the one **backspace**) reconstructs the admin typing into the login form:
+```
+printadmin  <TAB>  p54sa2mvhlqgkxj1  <ENTER>
+```
+→ admin creds **`printadmin` / `p54sa2mvhlqgkxj1`**, which pass `/admin` and drop you at **`/admin/mfa`**: *"Enter the code from the printed hardware token."*
+
+**Credential 3 — the "printed" token (reassemble the print job).** The same pcap's **bulk IN** endpoint (EP `0x86`) is a Marlin serial console (`echo:Marlin 2.1.2`), and the **bulk OUT** submit packets (EP `0x02`) are **1.6 MB of G-code** — the actual print job. Rendering every *extruding* `G1 X.. Y..` move in the XY plane literally prints the token on the bed:
+```
+7694-3018
+```
+Entering `7694-3018` at `/admin/mfa` clears two-factor and lands on the **Administrative Control Center**. The lone form posts to **`/admin/shutdown`** → *"Emergency Stop Engaged — CLUSTER HALTED — All print operations have been terminated. Shutdown authorized by Trace."* Objective complete.
+
+**Takeaway:** "Watch and Listen" is the whole method. The hidden device isn't the loud `MFA` unit you're meant to fixate on — it's the quiet `Maintenance` one that `/api/devicelist` forgets to hide, and *its* camera ("watch") hands you the first key. "Listen" is the USB diagnostic capture ("whatever passes over its wires"): one pcap carries three different wire protocols stacked on top of each other — HID keyboard (the admin password), HID mouse (noise to distract), and a bulk G-code print stream (the 2FA token). The elegant twist is that the "hardware token" is *printed*: you recover the 6-… er, 8-digit code not by OCR or crypto but by replaying the toolpath, exactly as the printer would have. Each factor lived on a different wire, and the defense that failed was plaintext everything — camera feeds, USB, and print jobs all readable to anyone who could reach the maintenance network.
+
 ## Answers
 
 | Challenge | Answer |
@@ -300,3 +327,4 @@ That staged the malicious agent **WebView2Host.exe**, which phones home to **fro
 | CLI Whetstone | 12/12 correct, 42 points — beat both bots (Echo 41, Augur 23). "SHARP AS A NEW ICICLE" |
 | 5n4ck3y | Ticket code `1337` → Morse service flag `y0ur4h4ck3rh4rry`; `__proto__` prototype-pollution (`{"__proto__":{"isAdmin":true}}`) on the maintenance console unlocked the vault → vend code `8675309` → badge vended |
 | Cold Trail | 19/19 objectives (2000 pts) in the NP-SOC portal. Intrusion traced: phish → wopenslae, agent WebView2Host.exe, C2 frostlink-cdn.planetfrost.icu, recon of Domain Admins, target adm-evergreen (ESC1), DCSync of krbtgt, backdoor svc-telemetry, exfil from np-research-01 to 185.143.223.47. Contained (isolate/disable/block). Badge answer: `frostlink-cdn.planetfrost.icu` |
+| 3D Printer | Three chained creds: hidden `Maintenance` device (via `/api/devicelist`) camera feed → `maintenance`/`t3T9cBZ8X7vmh3JP`; USB diagnostic pcap (`/net/MFA.zip`) HID-keyboard decode → admin `printadmin`/`p54sa2mvhlqgkxj1`; same pcap's bulk G-code print job rendered → 2FA token `7694-3018`. Triggered `/admin/shutdown` → "CLUSTER HALTED" |
