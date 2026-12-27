@@ -187,6 +187,34 @@ undefined4 func_block_verification(void)
 
 **Steps answered:** compiler string (`GCC: (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0`) → dispatch function (`func_choice`) → the math operation (`modulo`) → the secret trigger value (`42`) → the hidden function it unlocks (`func_debug`) → the function behind its "Block Verification" option (`func_block_verification`) → the larger of its two buffers (`512`) → the unsafe copy function (`strcpy`) → the actual overflowed destination buffer's size (`132`).
 
+### The Shared Responsibility Sorting Game ✅
+**Setup:** Ribb Bonbowford in Castle Approach runs "Cloud Trail" — a standalone Oregon-Trail-styled browser game (`sorting.2026.holidayhackchallenge.com`) that teaches the cloud shared-responsibility model. You pick a deployment model, make a small budget-constrained set of pre-journey investment decisions, then play 12 rounds of incident-response scenarios where the only task is to correctly identify **who owns the fix** — you (the customer) or the CSP (cloud service provider).
+
+**Deployment model:** chose **SaaS** (the "Easy" track — "Low control, CSP-heavy responsibility, higher cost"). The other two options were PaaS (Medium — balanced control/responsibility) and IaaS (Hard — high control, high responsibility, lower cost). The model picked changes which rounds' "correct" answers favor the CSP vs. the customer: the heavier the CSP's slice (SaaS), the more infrastructure-layer incidents resolve to "CSP handles it," while configuration/data/identity incidents are *always* the customer's regardless of model.
+
+**Pre-journey investments** ($1000 budget, SaaS tier): 1 developer (default) + 1 security engineer ($120), cloud fundamentals training ($70), incident response training ($70), a secrets manager ($100), and IR playbooks ($50) — left $510 unspent. Secure-coding training and SAST/DAST were greyed out ("No custom app code" — not applicable to a no-code SaaS tier), and CI/CD pipeline and patch management showed as CSP-provided by default.
+
+**The 12 rounds — one clean rule emerged across every scenario:** regardless of SaaS/PaaS/IaaS, **physical and network infrastructure is always the CSP's job**, and **configuration, identity/access, secrets, data classification, compliance evidence, and endpoint/device security are always the customer's job** — the deployment model shifts *how much infrastructure* the CSP covers, but never who owns the pieces that remain the customer's by nature:
+
+| # | Incident | Correct owner | Why |
+|---|---|---|---|
+| 1 | SaaS security settings (IP allowlist, session timeout) reverted after a platform update | **Customer** | Configuration is always yours to monitor and re-apply, even when the provider's own update is what broke it |
+| 2 | Attempted physical break-in at a CSP data center | **CSP** | Physical data-center security is 100% the provider's domain in every model |
+| 3 | Over-permissive admin-level IAM service account found in an audit | **Customer** | IAM configuration — least privilege, role scoping — is always the customer's; the CSP only supplies the tooling |
+| 4 | Mandatory maintenance window / patch on a managed (PaaS) database | **CSP** | Managed-service infrastructure patching is the provider's job; this flips to the customer only on raw IaaS |
+| 5 | Volumetric 50x DDoS traffic spike | **CSP** | Network-level DDoS mitigation operates at the infrastructure layer the CSP controls |
+| 6 | Surprise regulator audit requesting access logs / encryption / IR docs | **Customer** | Compliance and governance evidence over your own data and operations is always yours to produce |
+| 7 | Backdoored third-party marketplace plugin with broad API access | **Customer** | You chose to install it and grant its permissions — vetting and managing integrations is on you |
+| 8 | Developer accidentally committed API keys/DB credentials to public GitHub | **Customer** | Secrets management is always the customer's — never store credentials in code regardless of deployment model |
+| 9 | Regulated PII found stored in an uncertified SaaS collaboration tool | **Customer** | Data classification and deciding where data lives is always the customer's call |
+| 10 | 12 former employees (2 admins) still had active accounts 6 months after leaving | **Customer** | User lifecycle management — provisioning/deprovisioning — is always the customer's, even in SaaS |
+| 11 | Cloud audit logging found disabled for 3 months (cost-cutting) | **Customer** | Enabling and configuring audit logging is always the customer's responsibility |
+| 12 | Employee laptop infected with an infostealer, stolen SaaS session cookies used to access the cloud environment | **Customer** | Endpoint/device security is always the customer's — the CSP has no visibility into or control over employee hardware |
+
+**Result:** 12/12 correct assignments, **"YOU WIN!"**
+
+**Takeaway:** the game's real lesson isn't a list of facts to memorize but a single filter to apply under pressure: ask "does this depend on which service model we picked, or would it be true no matter what?" Physical buildings and network backbones are the provider's no matter what you buy. Your own configuration, credentials, identities, and data are yours no matter how much the provider manages for you — "someone else runs my servers" was never the same claim as "someone else is responsible for how I use them."
+
 ## Answers
 
 | Challenge | Answer |
@@ -194,3 +222,4 @@ undefined4 func_block_verification(void)
 | SQL Injection | `HHC{y0u_f0und_s0m30n3_3ls3s_t0d0_l1st}` |
 | Holiday Hack Hero | Challenge completed via scripted auto-player — 97.8% accuracy, S rank (no text flag emitted; completion recorded server-side) |
 | Reversing Introduction | 9/9 steps solved — traced a hidden `modulo-42` debug menu to a `strcpy`-based stack buffer overflow (512-byte source → 132-byte destination) in `func_block_verification` |
+| The Shared Responsibility Sorting Game | 12/12 rounds correctly assigned (SaaS track) — "YOU WIN!" |
