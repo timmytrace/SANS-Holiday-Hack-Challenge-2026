@@ -352,6 +352,18 @@ Secret word: **`snowcap`** → entered in the badge → *"Achievement Unlocked: 
 
 **Takeaway:** "Watch the Directory" was the whole tell — the vulnerability isn't in the crypto (AES-256-CBC is fine) or even really in the whitelist (which does its job) but in the **gap between validation and use**. The program checks `argv[1]` once, trusts a manifest file it wrote itself without re-verifying provenance, and reopens "the same" path twice across a multi-second sleep as if the filesystem were frozen in between. Any time a program separates "check" from "use" by an attacker-observable delay, that delay is an attack surface — however strong the cryptography bolted on top of it is.
 
+### SARIF ✅
+**Setup:** Wunorse Openslae on the Castle Approach needs the gift registry's security scan cleaned up: *"every finding properly fixed, not just hidden."* Hint: "Read the Label!" The challenge app (`ClausCode`) presents a SARIF (Static Analysis Results Interchange Format — the OASIS standard schema that security scanners/linters emit so IDEs and CI pipelines can consume findings uniformly) report with three `ERROR`-severity findings against `registry.py`, plus an in-browser code editor and a "Propose Changes" button that re-runs the scanner against whatever's currently in the editor.
+
+**The three findings and fixes:**
+1. **CCC-001 `HardcodedCredentials`** (line 11) — `SECRET_KEY = "santaIsReal2024!"` committed in plaintext. Fixed by pulling it from the environment: `SECRET_KEY = os.environ.get("SECRET_KEY")`.
+2. **CCC-002 `SQLInjection`** (lines 19–21) — `find_gifts_for()` built its query with an f-string (`f"... WHERE recipient = '{recipient}'"`), so input like `' OR '1'='1` returns every row. Fixed with a parameterized query: `cursor.execute("SELECT gift_name, sender FROM gifts WHERE recipient = ?", (recipient,))`.
+3. **CCC-003 `OSCommandInjection`** (line 39) — `log_delivery()` concatenated a user-controlled `location` string straight into `os.system(...)`, so `Lapland; rm -rf /` executes as a shell command. Fixed by dropping the shell entirely: `open("/var/log/sleigh.log", "a").write(f"Delivered to: {location}\n")`.
+
+The "Read the Label!" hint was literal — nothing here needed exploitation or guesswork, just reading each SARIF entry's rule ID, line number, and suggested fix and applying it faithfully. Submitting the patched `registry.py` via Propose Changes reported **"Challenge Complete! All three vulnerabilities have been fixed."** → *"Achievement Unlocked: SARIF!"*
+
+**Takeaway:** this objective is really about *trusting but verifying* an AI code-reviewer's output rather than auto-applying or ignoring it. All three bugs are textbook OWASP-category issues (hardcoded secrets, injection via string interpolation, shell injection via unsanitized concatenation) and all three fixes are the standard, well-known mitigation for their class — environment-based secrets, parameterized queries, and avoiding shell string construction in favor of argument lists or native APIs. The "not just hidden" framing in the objective text is the real lesson: a scanner's report is only as useful as what you do with it, and suppressing or silencing a finding (a `# nosec` comment, a broadened exception, a disabled rule) isn't the same as closing the underlying hole.
+
 ## Answers
 
 | Challenge | Answer |
@@ -368,3 +380,4 @@ Secret word: **`snowcap`** → entered in the badge → *"Achievement Unlocked: 
 | 3D Printer | Three chained creds: hidden `Maintenance` device (via `/api/devicelist`) camera feed → `maintenance`/`t3T9cBZ8X7vmh3JP`; USB diagnostic pcap (`/net/MFA.zip`) HID-keyboard decode → admin `printadmin`/`p54sa2mvhlqgkxj1`; same pcap's bulk G-code print job rendered → 2FA token `7694-3018`. Triggered `/admin/shutdown` → "CLUSTER HALTED" |
 | DTMF | Goertzel decode of 8 DTMF beeps hidden under station noise in `train_station.wav` (t≈62–66 s, ~0.52 s cadence). Bank PIN = `41662890` |
 | Race Condition | TOCTOU in `decrypt`: key = `SHA256("santa_key"+SHA256(filename))`, zero IV, re-derived from a self-written `meta.txt` re-read after a 3s sleep. Raced `./decrypt file1.enc`, swapping its content for `file5.enc`'s ciphertext and `meta.txt`'s hash field for `SHA256("file5.enc")` mid-sleep. Secret word: `snowcap` |
+| SARIF | Fixed 3/3 ClausCode scanner findings in `registry.py`: hardcoded `SECRET_KEY` → `os.environ.get()`; f-string SQL injection in `find_gifts_for()` → parameterized query; `os.system()` command injection in `log_delivery()` → plain file write. "Challenge Complete" |
