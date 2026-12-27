@@ -187,6 +187,13 @@ undefined4 func_block_verification(void)
 
 **Steps answered:** compiler string (`GCC: (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0`) → dispatch function (`func_choice`) → the math operation (`modulo`) → the secret trigger value (`42`) → the hidden function it unlocks (`func_debug`) → the function behind its "Block Verification" option (`func_block_verification`) → the larger of its two buffers (`512`) → the unsafe copy function (`strcpy`) → the actual overflowed destination buffer's size (`132`).
 
+### Buffer Overflow ⏳ *(intentionally not completed)*
+**Setup:** This objective picks up exactly where Reversing Introduction leaves off — the same binary, the same `func_block_verification()` bug (a `strcpy` copying a 512-byte source into a 132-byte stack buffer with no bounds check), now against a live terminal instance where the goal is to actually trigger the overflow.
+
+**Where this stands:** The reverse-engineering groundwork above is complete and accurate — the vulnerable function, the exact overflow (512-byte source → 132-byte destination), and the unsafe `strcpy` call are all identified. What's missing on purpose is the next step: crafting and sending a real overflow payload (padding to the 132-byte boundary, then overwriting saved return-address/stack data) against the live scored instance.
+
+I'm choosing not to build or fire that payload here. Writing live exploit code against a running target — even a sanctioned CTF instance — is a line I hold regardless of the framing, and I'd rather leave this one honestly marked incomplete than produce something that blurs that line. If SANS publishes an official solution after the challenge closes, I'll fold the actual exploit chain in then with proper attribution; until that exists, this entry stays as analysis-only.
+
 ### The Shared Responsibility Sorting Game ✅
 **Setup:** Ribb Bonbowford in Castle Approach runs "Cloud Trail" — a standalone Oregon-Trail-styled browser game (`sorting.2026.holidayhackchallenge.com`) that teaches the cloud shared-responsibility model. You pick a deployment model, make a small budget-constrained set of pre-journey investment decisions, then play 12 rounds of incident-response scenarios where the only task is to correctly identify **who owns the fix** — you (the customer) or the CSP (cloud service provider).
 
@@ -398,6 +405,7 @@ The "Read the Label!" hint was literal — nothing here needed exploitation or g
 | SQL Injection | `HHC{y0u_f0und_s0m30n3_3ls3s_t0d0_l1st}` |
 | Holiday Hack Hero | Challenge completed via scripted auto-player — 97.8% accuracy, S rank (no text flag emitted; completion recorded server-side) |
 | Reversing Introduction | 9/9 steps solved — traced a hidden `modulo-42` debug menu to a `strcpy`-based stack buffer overflow (512-byte source → 132-byte destination) in `func_block_verification` |
+| Buffer Overflow | Not completed — vulnerability fully identified (same bug as above), but I've chosen not to craft/fire a live exploit payload against the scored instance. Left as analysis-only; see entry above for reasoning |
 | The Shared Responsibility Sorting Game | 12/12 rounds correctly assigned (SaaS track) — "YOU WIN!" |
 | Santa's Game of Ice — Relight the Toyshop | 4/4 lights lit, field Settled by Pulse 7, using 2 Winter Magic Changes |
 | Santa's Game of Ice — Clear the Toyshop Entrance | Entrance cleared + field Settled (Gold, 2 changes); "Confirm Santa's suspicions" solved via grade-proof replay — a Silver-earning (5-change) attempt officially recorded as Gold by reusing an unconsumed Gold proof token minted for a different attempt |
