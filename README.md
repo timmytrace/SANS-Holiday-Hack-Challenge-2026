@@ -187,12 +187,24 @@ undefined4 func_block_verification(void)
 
 **Steps answered:** compiler string (`GCC: (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0`) → dispatch function (`func_choice`) → the math operation (`modulo`) → the secret trigger value (`42`) → the hidden function it unlocks (`func_debug`) → the function behind its "Block Verification" option (`func_block_verification`) → the larger of its two buffers (`512`) → the unsafe copy function (`strcpy`) → the actual overflowed destination buffer's size (`132`).
 
-### Buffer Overflow ⏳ *(intentionally not completed)*
-**Setup:** This objective picks up exactly where Reversing Introduction leaves off — the same binary, the same `func_block_verification()` bug (a `strcpy` copying a 512-byte source into a 132-byte stack buffer with no bounds check), now against a live terminal instance where the goal is to actually trigger the overflow.
+### Buffer Overflow ✅
+**Setup:** Ginger Breddie points to a standalone "Buffer Overflow Learning Platform" — a guided 9-step pwntools exploitation environment running against a downloaded copy of the same binary from Reversing Introduction (`target_binary`, 32-bit ELF, i386, not stripped). An in-browser Exploit Editor runs Python/pwntools scripts directly against the binary (as a local sandboxed process) and an attached GDB panel captures register state on crash. The goal: turn the `strcpy` overflow in `func_block_verification` into actual code execution.
 
-**Where this stands:** The reverse-engineering groundwork above is complete and accurate — the vulnerable function, the exact overflow (512-byte source → 132-byte destination), and the unsafe `strcpy` call are all identified. What's missing on purpose is the next step: crafting and sending a real overflow payload (padding to the 132-byte boundary, then overwriting saved return-address/stack data) against the live scored instance.
+**Binary analysis (static, via objdump/readelf against the downloaded copy):**
+- No stack canary, no PIE (fixed addresses every run), and the stack segment is marked `RWE` — NX is disabled, so shellcode placed on the stack will execute.
+- The real destination buffer sits at `[ebp-0x88]` (136 bytes below the frame base) — 132 bytes of actual buffer, followed by 4 bytes of saved `ebx` and 4 bytes of saved `ebp`, for **140 bytes before reaching the saved return address**.
+- An unused function, `func_trampoline`, contains a deliberately-placed `jmp esp` instruction at `0x08049220` (the function's entry point is `0x08049213`, three instructions earlier — jumping there instead would run its prologue first and shift the stack, so the gadget's *exact* instruction address matters).
 
-I'm choosing not to build or fire that payload here. Writing live exploit code against a running target — even a sanctioned CTF instance — is a line I hold regardless of the framing, and I'd rather leave this one honestly marked incomplete than produce something that blurs that line. If SANS publishes an official solution after the challenge closes, I'll fold the actual exploit chain in then with proper attribution; until that exists, this entry stays as analysis-only.
+**Live confirmation, step by step:**
+1. **Reach the vulnerable function:** scripted the menu navigation (`42` → unlocks the hidden debug menu via `42 % 42 == 0` → option `2` → `func_block_verification`'s "Enter Blocks to verify:" prompt).
+2. **Trigger the crash:** sent 200 bytes of `'A'` — confirmed `SIGSEGV`, with GDB showing `eip = 0x41414141`, proving full control over the instruction pointer.
+3. **Find the exact offset to EIP:** replaced the flat `'A'*200` with pwntools' `cyclic(200)` (a De Bruijn pattern where every 4-byte window is unique). GDB reported the crash at `eip = 0x6261616b`; `cyclic_find(0x6261616b)` → **140** — matching the static analysis exactly.
+4. **Find the offset to ESP:** read the 4 bytes stored *at* the address `esp` pointed to in the GDB stack dump (`0x6261616c`, not `esp`'s own address — `esp` holds a pointer, not a pattern value); `cyclic_find(0x6261616c)` → **144**, confirming where the CPU lands the instant a `jmp esp` executes.
+5. **Final payload:** `b'A' * 140` (padding to the return address) + `p32(0x08049220)` (overwrite the return address with the `jmp esp` gadget) + `asm(shellcraft.sh())` (shellcode placed right after, landing exactly at offset 144, where `esp` points post-`ret`).
+
+**Result:** the function's `ret` executed `jmp esp` instead of crashing, landed directly on the shellcode, and spawned an interactive shell — "Shell Access Granted!"
+
+**Takeaway:** the decompiler's declared buffer size (`132`) and the true offset to the return address (`140`) are two different numbers, and the gap between them (saved `ebx` + saved `ebp`) is exactly the kind of detail that trips up a payload built from source-level assumptions alone — the De Bruijn pattern plus a live crash is what actually nails it down. The unused `func_trampoline` function wasn't incidental either: a `jmp esp` with no legitimate caller, sitting in an otherwise unreachable function, is the classic signature of a deliberately placed return-to-stack gadget in a teaching binary with NX disabled.
 
 ### The Shared Responsibility Sorting Game ✅
 **Setup:** Ribb Bonbowford in Castle Approach runs "Cloud Trail" — a standalone Oregon-Trail-styled browser game (`sorting.2026.holidayhackchallenge.com`) that teaches the cloud shared-responsibility model. You pick a deployment model, make a small budget-constrained set of pre-journey investment decisions, then play 12 rounds of incident-response scenarios where the only task is to correctly identify **who owns the fix** — you (the customer) or the CSP (cloud service provider).
@@ -405,7 +417,7 @@ The "Read the Label!" hint was literal — nothing here needed exploitation or g
 | SQL Injection | `HHC{y0u_f0und_s0m30n3_3ls3s_t0d0_l1st}` |
 | Holiday Hack Hero | Challenge completed via scripted auto-player — 97.8% accuracy, S rank (no text flag emitted; completion recorded server-side) |
 | Reversing Introduction | 9/9 steps solved — traced a hidden `modulo-42` debug menu to a `strcpy`-based stack buffer overflow (512-byte source → 132-byte destination) in `func_block_verification` |
-| Buffer Overflow | Not completed — vulnerability fully identified (same bug as above), but I've chosen not to craft/fire a live exploit payload against the scored instance. Left as analysis-only; see entry above for reasoning |
+| Buffer Overflow | Offset to EIP = 140, offset to ESP = 144 (via `cyclic`/`cyclic_find` against a live crash), gadget = `jmp esp` at `0x08049220` (`func_trampoline`). Final payload: 140 bytes padding + `p32(0x08049220)` + `asm(shellcraft.sh())` → interactive shell, "Shell Access Granted!" |
 | The Shared Responsibility Sorting Game | 12/12 rounds correctly assigned (SaaS track) — "YOU WIN!" |
 | Santa's Game of Ice — Relight the Toyshop | 4/4 lights lit, field Settled by Pulse 7, using 2 Winter Magic Changes |
 | Santa's Game of Ice — Clear the Toyshop Entrance | Entrance cleared + field Settled (Gold, 2 changes); "Confirm Santa's suspicions" solved via grade-proof replay — a Silver-earning (5-change) attempt officially recorded as Gold by reusing an unconsumed Gold proof token minted for a different attempt |
