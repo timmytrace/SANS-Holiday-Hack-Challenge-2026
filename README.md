@@ -312,7 +312,27 @@ printadmin  <TAB>  p54sa2mvhlqgkxj1  <ENTER>
 ```
 Entering `7694-3018` at `/admin/mfa` clears two-factor and lands on the **Administrative Control Center**. The lone form posts to **`/admin/shutdown`** → *"Emergency Stop Engaged — CLUSTER HALTED — All print operations have been terminated. Shutdown authorized by Trace."* Objective complete.
 
-**Takeaway:** "Watch and Listen" is the whole method. The hidden device isn't the loud `MFA` unit you're meant to fixate on — it's the quiet `Maintenance` one that `/api/devicelist` forgets to hide, and *its* camera ("watch") hands you the first key. "Listen" is the USB diagnostic capture ("whatever passes over its wires"): one pcap carries three different wire protocols stacked on top of each other — HID keyboard (the admin password), HID mouse (noise to distract), and a bulk G-code print stream (the 2FA token). The elegant twist is that the "hardware token" is *printed*: you recover the 6-… er, 8-digit code not by OCR or crypto but by replaying the toolpath, exactly as the printer would have. Each factor lived on a different wire, and the defense that failed was plaintext everything — camera feeds, USB, and print jobs all readable to anyone who could reach the maintenance network.
+**Takeaway:** "Watch and Listen" is the whole method. The hidden device isn't the loud `MFA` unit you're meant to fixate on — it's the quiet `Maintenance` one that `/api/devicelist` forgets to hide, and *its* camera ("watch") hands you the first key. "Listen" is the USB diagnostic capture ("whatever passes over its wires"): one pcap carries three different wire protocols stacked on top of each other — HID keyboard (the admin password), HID mouse (noise to distract), and a bulk G-code print stream (the 2FA token). The elegant twist is that the "hardware token" is *printed*: you recover the 8-digit code not by OCR or crypto but by replaying the toolpath, exactly as the printer would have. Each factor lived on a different wire, and the defense that failed was plaintext everything — camera feeds, USB, and print jobs all readable to anyone who could reach the maintenance network.
+
+### DTMF ✅
+**Setup:** Shifty McShuffles on the Castle Approach hands you a **train-station recording** (`train_station.wav`, ~98 s) and claims an 8-digit bank PIN is hidden in it — *"Eight little beeps, friend. Too quiet for any ear to catch."* Angel Candysalt dialed her bank somewhere under the platform noise; recover the eight digits and enter them in the badge. The hint "Two of a Kind" points at **DTMF** (dual-tone multi-frequency): every phone key is the sum of one **low** tone (697/770/852/941 Hz) and one **high** tone (1209/1336/1477/1633 Hz), and the pair maps to a digit.
+
+**Method:** I pulled the WAV, decoded it with the Web Audio API, and ran a **Goertzel** filter bank at the eight DTMF frequencies over short sliding windows. The trick was that the tones are mixed *under* announcements, rolling luggage and a chatty pigeon, so a naive detector lights up on broadband noise. Two things cut through it: (1) a **purity/dominance test** — a real DTMF frame has almost all of its low-group and high-group energy in exactly one bin each, and both tones must be present and roughly balanced; and (2) **duration** — the actual beeps are sustained ~0.25–0.3 s and fall on a regular ~0.52 s cadence, whereas noise "digits" flicker for a few ms. Filtering for sustained, balanced, dominant two-tone frames collapsed the whole clip to eight clean beeps clustered between **t≈62.1 s and 66.1 s**:
+
+| # | ~start (s) | low Hz | high Hz | digit |
+|---|---|---|---|---|
+| 1 | 62.1 | 770 | 1209 | 4 |
+| 2 | 62.6 | 697 | 1209 | 1 |
+| 3 | 63.2 | 770 | 1477 | 6 |
+| 4 | 63.7 | 770 | 1477 | 6 |
+| 5 | 64.2 | 697 | 1336 | 2 |
+| 6 | 64.7 | 852 | 1336 | 8 |
+| 7 | 65.3 | 852 | 1477 | 9 |
+| 8 | 65.8 | 941 | 1336 | 0 |
+
+PIN = **`41662890`** → entered in the badge → *"Achievement Unlocked: DTMF!"*
+
+**Takeaway:** DTMF is trivially decodable because each digit is just two fixed sine tones summed — exactly the signal a Goertzel filter is built to pick out. The only real work was noise rejection: keying on **two-of-eight spectral purity + sustain + regular cadence** rather than raw energy separates eight ~300 ms tones from 98 seconds of station ambience. Lesson for the "bank" side: touch-tones leak your PIN to anyone within earshot (or with a mic on the platform) — tone dialing is not a secret channel.
 
 ## Answers
 
@@ -328,3 +348,4 @@ Entering `7694-3018` at `/admin/mfa` clears two-factor and lands on the **Admini
 | 5n4ck3y | Ticket code `1337` → Morse service flag `y0ur4h4ck3rh4rry`; `__proto__` prototype-pollution (`{"__proto__":{"isAdmin":true}}`) on the maintenance console unlocked the vault → vend code `8675309` → badge vended |
 | Cold Trail | 19/19 objectives (2000 pts) in the NP-SOC portal. Intrusion traced: phish → wopenslae, agent WebView2Host.exe, C2 frostlink-cdn.planetfrost.icu, recon of Domain Admins, target adm-evergreen (ESC1), DCSync of krbtgt, backdoor svc-telemetry, exfil from np-research-01 to 185.143.223.47. Contained (isolate/disable/block). Badge answer: `frostlink-cdn.planetfrost.icu` |
 | 3D Printer | Three chained creds: hidden `Maintenance` device (via `/api/devicelist`) camera feed → `maintenance`/`t3T9cBZ8X7vmh3JP`; USB diagnostic pcap (`/net/MFA.zip`) HID-keyboard decode → admin `printadmin`/`p54sa2mvhlqgkxj1`; same pcap's bulk G-code print job rendered → 2FA token `7694-3018`. Triggered `/admin/shutdown` → "CLUSTER HALTED" |
+| DTMF | Goertzel decode of 8 DTMF beeps hidden under station noise in `train_station.wav` (t≈62–66 s, ~0.52 s cadence). Bank PIN = `41662890` |
