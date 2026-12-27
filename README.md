@@ -150,9 +150,47 @@ So the server does check that real time elapsed between starting and finishing t
 
 **Takeaway:** the challenge telegraphs its own solution ("no pair of hands... can keep up", a hint called "Tireless Hands") — the intended path is recognizing that client-side game logic, timing data, and scoring functions are all just JavaScript sitting in the page, inspectable and callable directly, rather than trying to out-react a 35ms perfect-hit window by hand.
 
+### Reversing Introduction ✅
+**Setup:** Poinsettia McMittens in the Grand Gallery is guarding a "diagnostic program" the dig crew pulled off an old console — a 9-step guided walkthrough of a real 32-bit ELF binary inside a browser-based "Ghidra Binary Analysis Learning Platform" (tabs for Info / Decompilation / Decompiled Map / Strings, a function picker + Load button, and a per-step answer box).
+
+**Tracing the dispatch logic:**
+`main()` reads a number from stdin via `fgets` + `atoi` and passes it to `func_choice()`. That function special-cases `0` (just returns, no debug path) and otherwise runs the input through `func_math_operation()`:
+```c
+int func_math_operation(int param_1) {
+  return param_1 % 0x2a;   // modulo 42
+}
+```
+The result of that modulo is then dispatched: `0` → `func_debug()` (a hidden path not shown on the visible menu), `1` → `func_information()`, `2` → `func_scan_hw_changes()`, anything else → "Invalid choice."
+
+Since the check is `result == 0` and the result is `input % 42`, **any multiple of 42** unlocks the hidden debug menu — entering `42` itself is the simplest trigger.
+
+**Following the hidden path — the real bug:**
+`func_debug()` prints its own menu ("1. Information", "2. Block Verification", "0. Exit") and dispatches option `2` to `func_block_verification()`, which is where the actual vulnerability lives:
+```c
+undefined4 func_block_verification(void)
+{
+  char local_28c [512];
+  char local_8c [132];
+
+  puts("Enter Blocks to verify:");
+  fgets(local_28c,0x200,_stdin);   // reads up to 512 bytes safely, with a bound
+  strcpy(local_8c,local_28c);      // then copies that WHOLE string into a 132-byte buffer — no bound at all
+  printf("Verifying block: %s\n",local_8c);
+  sleep(1);
+  puts("Block verification complete. Block is valid.");
+  return 0;
+}
+```
+`fgets` itself is bounds-checked — it can't overflow its own 512-byte destination. The bug is one line later: `strcpy` blindly copies from the 512-byte buffer into the much smaller 132-byte one, with nothing stopping an input between 133 and 511 bytes from overflowing `local_8c` and smashing whatever sits past it on the stack — a textbook stack buffer overflow, and the setup for the next objective.
+
+**Takeaway:** the whole chain is a guided lesson in reading decompiled C for *intent* rather than just syntax — a modulo check that looks like simple input validation is actually a disguised backdoor trigger, and a function that reads input safely can still hand that same input to a second function that doesn't check anything at all. The vulnerability was never in the `fgets` call; it was in trusting the buffer it filled.
+
+**Steps answered:** compiler string (`GCC: (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0`) → dispatch function (`func_choice`) → the math operation (`modulo`) → the secret trigger value (`42`) → the hidden function it unlocks (`func_debug`) → the function behind its "Block Verification" option (`func_block_verification`) → the larger of its two buffers (`512`) → the unsafe copy function (`strcpy`) → the actual overflowed destination buffer's size (`132`).
+
 ## Answers
 
 | Challenge | Answer |
 |---|---|
 | SQL Injection | `HHC{y0u_f0und_s0m30n3_3ls3s_t0d0_l1st}` |
 | Holiday Hack Hero | Challenge completed via scripted auto-player — 97.8% accuracy, S rank (no text flag emitted; completion recorded server-side) |
+| Reversing Introduction | 9/9 steps solved — traced a hidden `modulo-42` debug menu to a `strcpy`-based stack buffer overflow (512-byte source → 132-byte destination) in `func_block_verification` |
