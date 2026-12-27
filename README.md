@@ -334,6 +334,24 @@ PIN = **`41662890`** → entered in the badge → *"Achievement Unlocked: DTMF!"
 
 **Takeaway:** DTMF is trivially decodable because each digit is just two fixed sine tones summed — exactly the signal a Goertzel filter is built to pick out. The only real work was noise rejection: keying on **two-of-eight spectral purity + sustain + regular cadence** rather than raw energy separates eight ~300 ms tones from 98 seconds of station ambience. Lesson for the "bank" side: touch-tones leak your PIN to anyone within earshot (or with a mic on the platform) — tone dialing is not a secret channel.
 
+### Race Condition ✅
+**Setup:** Rose Mold in the King's Chamber hands you a `decrypt` binary and five files (`file1.enc`–`file5.enc`): *"found a decryptor that opens four files and refuses the fifth. Make it open the fifth, and enter the secret word inside in your badge."* Hint: "Watch the Directory." Running `./decrypt file1.enc`...`file4.enc` works (each prints a short plaintext after a ~3s pause); `./decrypt file5.enc` is rejected instantly with "Unknown file." — `file5.enc` isn't on the program's hardcoded whitelist.
+
+**Reversing `decrypt`:** With no `gdb`/`strace` in the box, I disassembled it cold with `objdump -d -M intel` and traced `main` by hand. It (1) `strcmp`s `argv[1]` against the four whitelisted filenames and bails immediately if there's no match (explaining file5's instant rejection); (2) decodes an obfuscated 9-byte constant (XOR 0x03 against a `movabs` immediate) into the string **`"santa_key"`**; (3) opens the target file, computes `hash = SHA256(argv[1])` — i.e. a hash of the **filename string itself**, not the file's bytes — and writes a manifest `meta.txt` with `file=<name>` and `hash=<hex>`; (4) **sleeps ~3 seconds**; (5) re-opens and `sscanf`s `meta.txt` back (`file=%127s`, `hash=%64s`), derives an AES-256 key as `SHA256(b"santa_key" + hash_hex_string)` with an all-zero IV, re-opens the **original argv path** from disk again, and AES-256-CBC-decrypts and prints it.
+
+That's two independent TOCTOU (time-of-check/time-of-use) windows opened by the sleep: both `meta.txt`'s `hash=` field *and* the on-disk content at the argv path are re-read fresh after the pause — and nothing re-validates that they still match each other or the original filename. I confirmed the exact key/IV formula empirically with a small `LD_PRELOAD` shim hooking `EVP_DecryptInit_ex` (logging the real key/IV OpenSSL used) against several tampered `meta.txt` values, then brute-forced which hash transform matched — `SHA256("santa_key" + SHA256(filename).hexdigest())`, zero IV.
+
+**The race:** launch `./decrypt file1.enc` (a whitelisted name) in the background, sleep ~1.5s into its pause, then in that window swap `file1.enc`'s *content* for `file5.enc`'s ciphertext and overwrite `meta.txt`'s `hash=` field with `SHA256("file5.enc")` — the hash the program *would* have written had it been allowed to target `file5.enc` directly. When `decrypt` wakes up it re-derives the key from the swapped hash, re-reads the swapped file content from the whitelisted path, and decrypts file5's bytes with file5's correct key:
+```
+=== Santa Secure Decryptor ===
+Decrypting...
+snowcap
+Done.
+```
+Secret word: **`snowcap`** → entered in the badge → *"Achievement Unlocked: Race Condition!"*
+
+**Takeaway:** "Watch the Directory" was the whole tell — the vulnerability isn't in the crypto (AES-256-CBC is fine) or even really in the whitelist (which does its job) but in the **gap between validation and use**. The program checks `argv[1]` once, trusts a manifest file it wrote itself without re-verifying provenance, and reopens "the same" path twice across a multi-second sleep as if the filesystem were frozen in between. Any time a program separates "check" from "use" by an attacker-observable delay, that delay is an attack surface — however strong the cryptography bolted on top of it is.
+
 ## Answers
 
 | Challenge | Answer |
@@ -349,3 +367,4 @@ PIN = **`41662890`** → entered in the badge → *"Achievement Unlocked: DTMF!"
 | Cold Trail | 19/19 objectives (2000 pts) in the NP-SOC portal. Intrusion traced: phish → wopenslae, agent WebView2Host.exe, C2 frostlink-cdn.planetfrost.icu, recon of Domain Admins, target adm-evergreen (ESC1), DCSync of krbtgt, backdoor svc-telemetry, exfil from np-research-01 to 185.143.223.47. Contained (isolate/disable/block). Badge answer: `frostlink-cdn.planetfrost.icu` |
 | 3D Printer | Three chained creds: hidden `Maintenance` device (via `/api/devicelist`) camera feed → `maintenance`/`t3T9cBZ8X7vmh3JP`; USB diagnostic pcap (`/net/MFA.zip`) HID-keyboard decode → admin `printadmin`/`p54sa2mvhlqgkxj1`; same pcap's bulk G-code print job rendered → 2FA token `7694-3018`. Triggered `/admin/shutdown` → "CLUSTER HALTED" |
 | DTMF | Goertzel decode of 8 DTMF beeps hidden under station noise in `train_station.wav` (t≈62–66 s, ~0.52 s cadence). Bank PIN = `41662890` |
+| Race Condition | TOCTOU in `decrypt`: key = `SHA256("santa_key"+SHA256(filename))`, zero IV, re-derived from a self-written `meta.txt` re-read after a 3s sleep. Raced `./decrypt file1.enc`, swapping its content for `file5.enc`'s ciphertext and `meta.txt`'s hash field for `SHA256("file5.enc")` mid-sleep. Secret word: `snowcap` |
